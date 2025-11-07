@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Complaint Handling and Monitoring System</title>
+    <!-- Load Tailwind CSS for modern styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Use Inter font family -->
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f7f9fb;
+        }
+        .main-card {
+            box-shadow: 0 10px 25px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+        }
+        /* Custom scrollbar for better appearance */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+    </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-4">
+
+    <!-- Main Application Container -->
+    <div id="app" class="w-full max-w-4xl p-8 bg-white rounded-xl main-card min-h-[500px] flex flex-col transition-all duration-300">
+        <h1 class="text-3xl font-bold text-center mb-8 text-indigo-700 flex items-center justify-center">
+            <svg class="w-8 h-8 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+            Complaint Handling and Monitoring System
+        </h1>
+
+        <!-- View Rendering Container -->
+        <div id="view-container" class="flex-grow">
+            <!-- Content will be injected here by JavaScript -->
+        </div>
+
+        <div id="loading-spinner" class="hidden absolute inset-0 bg-white/70 flex items-center justify-center z-50">
+            <div class="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-500"></div>
+        </div>
+    </div>
+
+    <!-- Message Modal -->
+    <div id="message-modal" class="fixed inset-0 bg-gray-900 bg-opacity-50 hidden items-center justify-center z-50">
+        <div class="bg-white p-6 rounded-lg max-w-sm w-full text-center shadow-2xl">
+            <h3 id="modal-title" class="text-xl font-semibold mb-3 text-indigo-600"></h3>
+            <p id="modal-body" class="text-gray-700 mb-6"></p>
+            <button onclick="closeModal()" class="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition">OK</button>
+        </div>
+    </div>
+
+    <script>
+        // --- Configuration ---
+        const API_URL = 'api.php';
+
+        // --- Utility Functions ---
+        const $ = (id) => document.getElementById(id);
+        const setView = (html) => {
+            const container = $('view-container');
+            container.innerHTML = html;
+        };
+        const showLoading = (show) => {
+            $('loading-spinner').classList.toggle('hidden', !show);
+        };
+        const showModal = (title, body) => {
+            $('modal-title').textContent = title;
+            $('modal-body').textContent = body;
+            $('message-modal').classList.remove('hidden');
+        };
+        const closeModal = () => {
+            $('message-modal').classList.add('hidden');
+        };
+        const getStoredUser = () => JSON.parse(localStorage.getItem('currentUser'));
+        const setStoredUser = (user) => localStorage.setItem('currentUser', JSON.stringify(user));
+        const clearStoredUser = () => localStorage.removeItem('currentUser');
+
+        // --- Fetch API Handler ---
+        async function apiFetch(action, method = 'GET', data = null) {
+            showLoading(true);
+            try {
+                // Determine if parameters should be in URL (GET) or Body (POST)
+                let url = `${API_URL}?action=${action}`;
+                const options = {
+                    method: method,
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                };
+                
+                if (method === 'GET' && data) {
+                    const params = new URLSearchParams(data).toString();
+                    url += `&${params}`;
+                } else if (method === 'POST' && data) {
+                    options.body = JSON.stringify(data);
+                }
+
+                const response = await fetch(url, options);
+                const result = await response.json();
+
+                if (!response.ok) {
+                    // Use server-provided message if available
+                    throw new Error(result.message || 'An unknown error occurred on the server.');
+                }
+                return result;
+
+            } catch (error) {
+                console.error(`API Error on ${action}:`, error);
+                // Catch network errors or bad response status from API
+                showModal("API Error", error.message);
+                return { success: false, message: error.message };
+            } finally {
+                showLoading(false);
+            }
+        }
+
+        // --- Navigation and Routing ---
+        const navigate = () => {
+            const user = getStoredUser();
+            if (user) {
+                if (user.role === 'student') renderStudentDashboard();
+                else if (user.role === 'maintenance') renderMaintenanceDashboard();
+            } else {
+                renderHome();
+            }
+        };
+
+        const logout = () => {
+            clearStoredUser();
+            navigate();
+        };
+
+        // --- View Rendering Functions ---
+
+        // 1. Home View (Login/Signup)
+        const renderHome = () => {
+            setView(`
+                <div class="flex flex-col items-center justify-center min-h-[300px]">
+                    <p class="text-xl text-gray-600 mb-8">Welcome! Please choose an option to continue.</p>
+                    <div class="flex space-x-6">
+                        <button onclick="renderLogin()" class="px-8 py-3 bg-indigo-600 text-white font-semibold rounded-xl hover:bg-indigo-700 transition transform hover:scale-105 shadow-lg">
+                            Login
+                        </button>
+                        <button onclick="renderCodePrompt()" class="px-8 py-3 bg-green-500 text-white font-semibold rounded-xl hover:bg-green-600 transition transform hover:scale-105 shadow-lg">
+                            Sign Up
+                        </button>
+                    </div>
+                </div>
+            `);
+        };
+
+        // 2. Code Prompt View
+        const renderCodePrompt = () => {
+            setView(`
+                <div class="max-w-md mx-auto p-6 bg-gray-50 rounded-lg">
+                    <h2 class="text-2xl font-semibold mb-6 text-center text-indigo-700">Account Type</h2>
+                    <form id="codeForm" onsubmit="handleCodeSubmit(event)">
+                        <label for="signupCode" class="block text-sm font-medium text-gray-700 mb-1">Special Sign-up Code (Optional)</label>
+                        <input type="password" id="signupCode" name="signupCode" placeholder="Enter maintenance code or leave blank" class="w-full p-3 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 mb-4">
+                        <div class="flex items-center mb-6">
+                            <input type="checkbox" id="showPasswordCode" onclick="togglePasswordVisibility('signupCode', 'showPasswordCode')" class="h-4 w-4 text-indigo-600 border-gray-300 rounded mr-2">
+                            <label for="showPasswordCode" class="text-sm text-gray-600">Show Code</label>
+                        </div>
+
+                        <div class="flex flex-col space-y-3">
+                            <button type="submit" class="w-full py-3 bg-indigo-600 text-white font-semibold rounded-lg hover:bg-indigo-700 transition shadow-md">
+                                Continue
+                            </button>
+                            <button type="button" onclick="renderStudentSignup()" class="w-full py-3 bg-gray-400 text-white font-semibold rounded-lg hover:bg-gray-500 transition shadow-md">
+                                Skip Code (Sign up as Student)
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            `);
+        };
+
+        const handleCodeSubmit = (e) => {
+            e.preventDefault();
+            const code = $('signupCode').value.trim();
+            // The maintenance code is hardcoded here and checked again in the API
+            if (code === 'maintenance2025') { 
+                renderMaintenanceSignup();
+            } else if (code === '') {
+                renderStudentSignup();
+            } else {
+                showModal("Invalid Code", "The special code entered is incorrect. Please try again or skip to sign up as a student.");
+            }
+        };
+
+        // 3. Student Signup View (Re-using helper functions)
+        const renderStudentSignup = () => {
+            setView(`
+                <div class="max-w-xl mx-auto p-6 bg-gray-50 rounded-xl">
+                    <h2 class="text-2xl font-semibold mb-6 text-center text-green-600">Student Sign Up</h2>
+                    <form id="studentSignupForm" onsubmit="handleSignup(event, 'student')">
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            ${renderTextField('student_id', 'Student ID')}
+                            ${renderTextField('email', 'Email')}
+                            ${renderPasswordField('password', 'Password', 'password')}
+                            ${renderTextField('name', 'Full Name')}
+                            ${renderTextField('hostel_name', 'Hostel Name')}
+                            ${renderTextField('room_no', 'Room No.')}
+                            ${renderTextField('contact_no', 'Contact No.')}
+                            ${renderTextField('department', 'Department of Studies')}
+                        </div>
+                        ${renderTextField('address', 'Address', true)}
+
+                        <button type="submit" class="w-full mt-6 py-3 bg-green-500 text-white font-semibold rounded-lg hover:bg-green-600 transition shadow-md">
+                            Register as Student
+                        </button>
+                        <button type="button" onclick="navigate()" class="w-full mt-3 text-sm text-gray-500 hover:text-gray-700">Back to Home</button>
+                    </form>
+                </div>
+            `);
+            // Attach password visibility toggler dynamically
+            document.querySelector('#studentSignupForm').querySelector('#showPassword').onclick = () => {
+                togglePasswordVisibility('password', 'showPassword');
+            };
+        };
+
+        // 4. Maintenance Staff Signup View (Re-using helper functions)
+        const renderMaintenanceSignup = () => {
+            const categories = ['Food', 'Water', 'Electricity', 'Facilities'];
+            setView(`
+                <div class="max-w-xl mx-auto p-6 bg-gray-50 rounded-xl">
+                    <h2 class="text-2xl font-semibold mb-6 text-center text-red-600">Maintenance Staff Sign Up</h2>
+                    <p class="text-sm text-center text-gray-500 mb-4">Role: Maintenance Staff (Category Assignment)</p>
+                    <form id="maintenanceSignupForm" onsubmit="handleSignup(event, 'maintenance')">
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            ${renderTextField('staff_id', 'Maintenance ID')}
+                            ${renderTextField('email', 'Email')}
+                            ${renderPasswordField('password', 'Password', 'password')}
+                            ${renderTextField('name', 'Full Name')}
+                            ${renderDropdown('category', 'Assigned Category', categories)}
+                            ${renderTextField('contact_no', 'Contact No.')}
+                            ${renderTextField('address', 'Address', true, 'col-span-2')}
+                        </div>
+
+                        <button type="submit" class="w-full mt-6 py-3 bg-red-500 text-white font-semibold rounded-lg hover:bg-red-600 transition shadow-md">
+                            Register as Maintenance Staff
+                        </button>
+                        <button type="button" onclick="navigate()" class="w-full mt-3 text-sm text-gray-500 hover:text-gray-700">Back to Home</button>
+                    </form>
+            `);
+            // Attach password visibility toggler dynamically
+            document.querySelector('#maintenanceSignupForm').querySelector('#showPassword').onclick = () => {
+                togglePasswordVisibility('password', 'showPassword');
+            };
+        };
+
+        // 5. Login View
+        const renderLogin = () => {
+            setView(`
+                <div class="max-w-md mx-auto p-8 bg-gray-50 rounded-xl shadow-lg">
+                    <h2 class="text-2xl font-semibold mb-6 text-center text-indigo-700">Login</h2>
+                    <form id="loginForm" onsubmit="handleLogin(event)">
+                        ${renderTextField('loginEmail', 'Email')}
+                        ${renderPasswordField('loginPassword', 'Password')}
+
+                        <button type="submit" class="w-full mt-6 py-3 bg-indigo-600 text-white font-semibold rounded-lg hover:bg-indigo-700 transition shadow-md">
+                            Login
+                        </button>
+                        <button type="button" onclick="navigate()" class="w-full mt-4 text-sm text-gray-500 hover:text-gray-700">Back to Home</button>
+                    </form>
+                </div>
+            `);
+            // Attach password visibility toggler dynamically
+            document.querySelector('#loginForm').querySelector('#showPassword').onclick = () => {
+                togglePasswordVisibility('loginPassword', 'showPassword');
+            };
+        };
+
+        // --- Helper HTML Fragments for Forms ---
+
+        const renderTextField = (id, label, textarea = false, colSpan = 'col-span-1') => `
+            <div class="${colSpan}">
+                <label for="${id}" class="block text-sm font-medium text-gray-700 mb-1">${label}</label>
+                ${textarea ?
+                    `<textarea id="${id}" name="${id}" rows="3" class="w-full p-3 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500" required></textarea>` :
+                    `<input type="text" id="${id}" name="${id}" class="w-full p-3 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500" required>`
+                }
+            </div>
+        `;
+
+        const renderPasswordField = (id, label, inputId = id) => `
+            <div class="col-span-1">
+                <label for="${inputId}" class="block text-sm font-medium text-gray-700 mb-1">${label}</label>
+                <div class="relative">
+                    <input type="password" id="${inputId}" name="${id}" class="w-full p-3 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 pr-10" required>
+                    <div class="absolute inset-y-0 right-0 pr-3 flex items-center">
+                        <input type="checkbox" id="showPassword" class="h-4 w-4 text-indigo-600 border-gray-300 rounded cursor-pointer" title="Show Password">
+                    </div>
+                </div>
+            </div>
+        `;
+
+        const togglePasswordVisibility = (inputId, checkboxId) => {
+            const input = $(inputId);
+            input.type = $(checkboxId).checked ? 'text' : 'password';
+        };
+
+        const renderDropdown = (id, label, options) => `
+            <div class="col-span-1">
+                <label for="${id}" class="block text-sm font-medium text-gray-700 mb-1">${label}</label>
+                <select id="${id}" name="${id}" class="w-full p-3 border border-gray-300 bg-white rounded-lg focus:ring-indigo-500 focus:border-indigo-500" required>
+                    <option value="" disabled selected>Select Category</option>
+                    ${options.map(opt => `<option value="${opt}">${opt}</option>`).join('')}
+                </select>
+            </div>
+        `;
+
+        // 6. Student Dashboard (Logic for fetching complaints added)
+        const renderStudentDashboard = async () => {
+            const user = getStoredUser();
+            if (!user || user.role !== 'student') { logout(); return; }
+
+            // Fetch complaints based on the user's student_id
+            const response = await apiFetch('get_my_complaints', 'GET', { student_id: user.id });
+            const complaints = response.success ? response.complaints : [];
+
+            const complaintListHTML = complaints.length > 0
+                ? complaints.map(c => renderComplaintCard(c)).join('')
+                : '<p class="text-gray-500 text-center py-6">You have no registered complaints yet.</p>';
+
+            setView(`
+                <div class="flex justify-between items-center mb-6 border-b pb-4">
+                    <h2 class="text-3xl font-bold text-indigo-700">Welcome, ${user.name} (Student)</h2>
+                    <button onclick="logout()" class="px-4 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300 transition">Logout</button>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    <!-- New Complaint Form -->
+                    <div class="md:col-span-1 bg-white p-6 rounded-xl border border-indigo-200 h-fit sticky top-4">
+                        <h3 class="text-xl font-semibold mb-4 text-indigo-600">Register New Complaint</h3>
+                        <form id="newComplaintForm" onsubmit="handleComplaintSubmission(event)">
+                            ${renderDropdown('complaintCategory', 'Category', ['Water', 'Food', 'Electricity', 'Facilities'])}
+                            ${renderTextField('complaintDetails', 'Details of Complaint', true)}
+                            <button type="submit" class="w-full mt-4 py-3 bg-indigo-600 text-white font-semibold rounded-lg hover:bg-indigo-700 transition">
+                                Submit Complaint
+                            </button>
+                        </form>
+                    </div>
+
+                    <!-- Complaints List -->
+                    <div class="md:col-span-2 space-y-4 max-h-[600px] overflow-y-auto">
+                        <h3 class="text-xl font-semibold text-gray-700">Your Registered Complaints</h3>
+                        <div id="complaints-list">
+                            ${complaintListHTML}
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Feedback Modal - Hidden by default -->
+                <div id="feedback-modal" class="fixed inset-0 bg-gray-900 bg-opacity-50 hidden items-center justify-center z-50">
+                    <div class="bg-white p-6 rounded-xl max-w-lg w-full shadow-2xl">
+                        <h3 class="text-xl font-semibold mb-4 text-indigo-600">Submit Feedback</h3>
+                        <p class="text-sm text-gray-500 mb-4">Help us ensure quality and accountability.</p>
+                        <form id="feedbackForm" onsubmit="handleFeedbackSubmission(event)">
+                            <input type="hidden" id="feedback-complaint-id">
+                            <textarea id="feedbackText" rows="4" placeholder="Write your feedback about the resolution process..." class="w-full p-3 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 mb-4" required></textarea>
+                            <div class="flex justify-end space-x-3">
+                                <button type="button" onclick="document.getElementById('feedback-modal').classList.add('hidden')" class="px-4 py-2 bg-gray-300 rounded-lg hover:bg-gray-400 transition">Cancel</button>
+                                <button type="submit" class="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition">Submit Feedback</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            `);
+        };
+
+        const renderComplaintCard = (c) => {
+            const statusColor = {
+                'Pending': 'bg-yellow-100 text-yellow-800',
+                'In Progress': 'bg-blue-100 text-blue-800',
+                'Resolved': 'bg-green-100 text-green-800'
+            }[c.status];
+
+            // Use c.feedbackSubmitted from the API response (which converts 0/1 to boolean)
+            const feedbackButton = c.status === 'Resolved' && !c.feedbackSubmitted
+                ? `<button onclick="showFeedbackModal(${c.complaint_id})" class="px-3 py-1 bg-indigo-500 text-white text-sm rounded-lg hover:bg-indigo-600 transition">
+                    Your Feedback
+                   </button>`
+                : c.feedbackSubmitted ? `<span class="text-sm text-green-600 italic">Feedback Submitted</span>` : '';
+
+            return `
+                <div class="bg-white p-4 rounded-xl border border-gray-200">
+                    <div class="flex justify-between items-start mb-2">
+                        <span class="text-lg font-semibold text-gray-800">${c.category} Complaint #${c.complaint_id}</span>
+                        <span class="text-xs font-medium px-3 py-1 rounded-full ${statusColor}">${c.status}</span>
+                    </div>
+                    <p class="text-sm text-gray-600 mb-3">${c.details}</p>
+                    <div class="flex justify-between items-center text-xs text-gray-500">
+                        <span>Filed: ${new Date(c.created_at).toLocaleDateString()}</span>
+                        ${feedbackButton}
+                    </div>
+                </div>
+            `;
+        };
+
+        const showFeedbackModal = (complaintId) => {
+            document.getElementById('feedback-complaint-id').value = complaintId;
+            document.getElementById('feedbackText').value = '';
+            document.getElementById('feedback-modal').classList.remove('hidden');
+        };
+
+        // 7. Maintenance Dashboard View (Logic for fetching assigned complaints and feedback added)
+        // Global variables are no longer necessary for storing data, we rely on API calls for fresh data
+        
+        const renderMaintenanceDashboard = async () => {
+            const user = getStoredUser();
+            if (!user || user.role !== 'maintenance') { logout(); return; }
+
+            // Fetch assigned complaints based on the staff's category
+            const complaintResponse = await apiFetch('get_assigned_complaints', 'GET', { category: user.category });
+            const allAssignedComplaints = complaintResponse.success ? complaintResponse.complaints : [];
+
+            const complaintsListHTML = allAssignedComplaints.length > 0
+                ? allAssignedComplaints.map(c => renderMaintenanceComplaintCard(c)).join('')
+                : `<p class="text-gray-500 text-center py-6">No complaints assigned to your ${user.category} category.</p>`;
+
+            setView(`
+                <div class="flex justify-between items-center mb-6 border-b pb-4">
+                    <h2 class="text-3xl font-bold text-indigo-700">Welcome, ${user.name} (${user.category} Staff)</h2>
+                    <div class="flex space-x-3">
+                        <button onclick="renderAllFeedback()" class="px-4 py-2 bg-yellow-500 text-white font-semibold rounded-lg hover:bg-yellow-600 transition shadow-md flex items-center">
+                            <svg class="w-5 h-5 mr-1" fill="currentColor" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg"><path d="M9.049 2.927c.3-.921 1.638-.921 1.94 0l1.24 3.815a1 1 0 00.95.691h4.015c.969 0 1.371 1.24.588 1.815l-3.257 2.36a1 1 0 00-.364 1.118l1.24 3.815c.3.921-.755 1.688-1.543 1.118l-3.257-2.36a1 1 0 00-1.176 0l-3.257 2.36c-.788.57-1.843-.197-1.543-1.118l1.24-3.815a1 1 0 00-.364-1.118L2.094 9.248c-.783-.575-.381-1.815.588-1.815h4.015a1 1 0 00.95-.691l1.24-3.815z"></path></svg>
+                            Feedbacks
+                        </button>
+                        <button onclick="logout()" class="px-4 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300 transition">Logout</button>
+                    </div>
+                </div>
+
+                <div class="max-h-[600px] overflow-y-auto space-y-4">
+                    <h3 class="text-xl font-semibold text-gray-700 mb-4">Complaints for ${user.category}</h3>
+                    <div id="assigned-complaints-list">
+                        ${complaintsListHTML}
+                    </div>
+                </div>
+            `);
+        };
+
+        const renderMaintenanceComplaintCard = (c) => {
+            const statusColor = {
+                'Pending': 'bg-yellow-500',
+                'In Progress': 'bg-blue-500',
+                'Resolved': 'bg-green-500'
+            }[c.status];
+
+            const actionButton = c.status !== 'Resolved'
+                ? `<button onclick="updateComplaintStatus(${c.complaint_id}, '${c.status === 'Pending' ? 'In Progress' : 'Resolved'}')" class="px-3 py-1 text-white text-sm rounded-lg transition ${c.status === 'Pending' ? 'bg-blue-600 hover:bg-blue-700' : 'bg-green-600 hover:bg-green-700'}">
+                    Mark as ${c.status === 'Pending' ? 'In Progress' : 'Resolved'}
+                   </button>`
+                : `<span class="text-sm text-green-600 font-medium">Resolution Complete</span>`;
+
+            return `
+                <div class="bg-white p-4 rounded-xl border-l-4 border-indigo-500 shadow-md">
+                    <div class="flex justify-between items-center mb-2">
+                        <span class="text-lg font-bold text-indigo-700">${c.category} Complaint #${c.complaint_id}</span>
+                        <span class="text-xs font-medium px-3 py-1 rounded-full ${statusColor} text-white">${c.status}</span>
+                    </div>
+                    <p class="text-base text-gray-800 mb-3">${c.details}</p>
+                    <div class="border-t pt-2 mt-2 text-sm text-gray-600 flex justify-between items-center">
+                        <div>
+                            <p><strong>Student:</strong> ${c.student_name || 'N/A'}</p>
+                            <p><strong>Location:</strong> ${c.hostel_name || 'N/A'}, Room ${c.room_no || 'N/A'}</p>
+                            <p><strong>Filed:</strong> ${new Date(c.created_at).toLocaleDateString()}</p>
+                        </div>
+                        ${actionButton}
+                    </div>
+                </div>
+            `;
+        };
+
+        // 8. Feedback View
+        const renderAllFeedback = async () => {
+            const user = getStoredUser();
+            if (!user || user.role !== 'maintenance') { logout(); return; }
+
+            const response = await apiFetch('get_all_feedback', 'GET');
+            const allFeedback = response.success ? response.feedback : [];
+
+            const feedbackHTML = allFeedback.length > 0
+                ? allFeedback.map(f => {
+                    return `
+                        <div class="bg-white p-4 rounded-xl shadow border-l-4 border-yellow-500">
+                            <div class="flex justify-between items-center mb-2">
+                                <span class="text-lg font-semibold text-gray-800">Feedback for ${f.category} Complaint #${f.complaint_id}</span>
+                                <span class="text-xs text-gray-500">${new Date(f.created_at).toLocaleDateString()}</span>
+                            </div>
+                            <p class="text-gray-700 italic border-l-2 pl-3 ml-1 border-gray-200">${f.feedback_text}</p>
+                            <p class="text-sm mt-3 text-right text-gray-500">- ${f.student_name || 'Unknown Student'}</p>
+                        </div>
+                    `;
+                }).join('')
+                : `<p class="text-gray-500 text-center py-8">No feedback has been submitted by students yet.</p>`;
+
+            setView(`
+                <div class="flex justify-between items-center mb-6 border-b pb-4">
+                    <h2 class="text-3xl font-bold text-yellow-600">All Student Feedback</h2>
+                    <button onclick="renderMaintenanceDashboard()" class="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition">Back to Dashboard</button>
+                </div>
+
+                <div class="max-h-[600px] overflow-y-auto space-y-4">
+                    ${feedbackHTML}
+                </div>
+            `);
+        };
+
+
+        // --- Form Handling Functions (Now calling API_URL) ---
+
+        const handleSignup = async (e, roleType) => {
+            e.preventDefault();
+            const form = e.target;
+            const data = {};
+
+            // Collect all form data
+            Array.from(form.elements).forEach(element => {
+                if (element.name) {
+                    data[element.name] = element.value;
+                }
+            });
+
+            // Set ID based on role
+            data.id = roleType === 'student' ? data.student_id : data.staff_id;
+
+            // Include signupCode for maintenance staff validation
+            if (roleType === 'maintenance') {
+                data.signupCode = 'maintenance2025'; 
+            }
+
+            const result = await apiFetch('signup', 'POST', data);
+
+            if (result.success) {
+                const user = { id: data.id, role: roleType, name: data.name, email: data.email };
+                if (roleType === 'maintenance') user.category = data.category;
+                setStoredUser(user);
+                showModal("Success!", `${roleType} account created successfully. Welcome!`);
+                navigate();
+            }
+        };
+
+        const handleLogin = async (e) => {
+            e.preventDefault();
+            const email = $('loginEmail').value.trim();
+            const password = $('loginPassword').value;
+
+            const result = await apiFetch('login', 'POST', { email, password });
+
+            if (result.success) {
+                const user = result.user;
+                // Normalize user data from API response
+                setStoredUser({
+                    id: user.id,
+                    role: user.role,
+                    name: user.name,
+                    email: email,
+                    category: user.category // Only for maintenance
+                });
+                navigate();
+            } else {
+                showModal("Login Failed", "Invalid email or password. Please try again.");
+            }
+        };
+
+        const handleComplaintSubmission = async (e) => {
+            e.preventDefault();
+            const user = getStoredUser();
+            if (!user) { logout(); return; }
+
+            const data = {
+                student_id: user.id,
+                category: $('complaintCategory').value,
+                details: $('complaintDetails').value.trim(),
+            };
+
+            const result = await apiFetch('submit_complaint', 'POST', data);
+
+            if (result.success) {
+                e.target.reset();
+                showModal("Complaint Submitted!", `Your complaint (${data.category}) has been registered. Status: Pending.`);
+                renderStudentDashboard();
+            }
+        };
+
+        const updateComplaintStatus = async (complaintId, newStatus) => {
+            const user = getStoredUser();
+            if (!user || user.role !== 'maintenance') { logout(); return; }
+
+            const result = await apiFetch('update_complaint_status', 'POST', {
+                complaint_id: complaintId,
+                new_status: newStatus
+            });
+
+            if (result.success) {
+                showModal("Status Updated", `Complaint #${complaintId} status is now: ${newStatus}.`);
+                renderMaintenanceDashboard();
+            }
+        };
+
+        const handleFeedbackSubmission = async (e) => {
+            e.preventDefault();
+            const user = getStoredUser();
+            if (!user) { logout(); return; }
+
+            const complaintId = parseInt($('feedback-complaint-id').value);
+            const feedbackText = $('feedbackText').value.trim();
+
+            const result = await apiFetch('submit_feedback', 'POST', {
+                complaint_id: complaintId,
+                student_id: user.id,
+                feedback_text: feedbackText
+            });
+
+            if (result.success) {
+                document.getElementById('feedback-modal').classList.add('hidden');
+                showModal("Feedback Sent!", "Thank you for your feedback! It is now visible to all maintenance staff.");
+                renderStudentDashboard(); // Reload dashboard
+            }
+        };
+
+
+        // --- Initialize Application ---
+        document.addEventListener('DOMContentLoaded', () => {
+            navigate();
+        });
+    </script>
+</body>
+</html>
